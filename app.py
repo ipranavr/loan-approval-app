@@ -11,7 +11,6 @@ st.write("Enter applicant details below to predict the likelihood of loan approv
 # 1. Load your trained model
 @st.cache_resource
 def load_model():
-    # Make sure this matches the filename you uploaded to GitHub
     with open('my_model.pkl', 'rb') as f:
         return pickle.load(f)
 
@@ -20,7 +19,7 @@ try:
 except Exception as e:
     st.error(f"Error loading the model file: {e}")
 
-# 2. Re-create the input fields to match your model's exact features
+# 2. Input Fields
 requested_amount = st.number_input("Requested Loan Amount ($)", min_value=0.0, value=25000.0, step=1000.0)
 fico_score = st.slider("FICO Score", min_value=300, max_value=850, value=650)
 monthly_income = st.number_input("Monthly Gross Income ($)", min_value=0.0, value=5000.0, step=100.0)
@@ -29,19 +28,21 @@ ever_bankrupt = st.selectbox("Ever Bankrupt or Foreclosed?", ["No", "Yes"])
 
 lender = st.selectbox("Lender", ["A", "B", "C"])
 reason = st.selectbox("Loan Reason", [
-    "credit_card_refinancing", "home_improvement", "major_purchase", 
-    "cover_an_unexpected_cost", "debt_conslidation", "other"
+    "credit_card_refinancing", "debt_conslidation", 
+    "home_improvement", "major_purchase", "other"
 ])
 employment_status = st.selectbox("Employment Status", [
-    "Employed", "Self-Employed", "Unemployed", "Retired"
+    "full_time", "part_time", "unemployed"
 ])
 employment_sector = st.selectbox("Employment Sector", [
-    "information_technology", "finance", "healthcare", "education", 
-    "manufacturing", "retail", "other"
+    "consumer_discretionary", "consumer_staples", "energy", 
+    "financials", "health_care", "industrials", 
+    "information_technology", "materials", "real_estate", 
+    "utilities", "other"
 ])
 
 if st.button("Predict Approval"):
-    # Construct the input dictionary with exact column names from your X_train columns
+    # Initialize dictionary with base numerical columns
     input_data = {
         'Requested_Loan_Amount': requested_amount,
         'FICO_score': fico_score,
@@ -50,32 +51,61 @@ if st.button("Predict Approval"):
         'Ever_Bankrupt_or_Foreclose': 1 if ever_bankrupt == "Yes" else 0,
     }
     
-    # Encode categorical fields to match get_dummies(drop_first=True) structure
+    # Encode Loan Reason (excluding the baseline category if dropped during training)
     for r in ["credit_card_refinancing", "debt_conslidation", "home_improvement", "major_purchase", "other"]:
-        input_data[f"Reason_{r}"] = (reason == r)
+        input_data[f"Reason_{r}"] = 1 if reason == r else 0
         
-    for s in ["Self-Employed", "Unemployed", "Retired"]:
-        input_data[f"Employment_Status_{s}"] = (employment_status == s)
+    # Encode Employment Status (full_time is the baseline category)
+    for s in ["part_time", "unemployed"]:
+        input_data[f"Employment_Status_{s}"] = 1 if employment_status == s else 0
         
-    for sec in ["finance", "healthcare", "education", "manufacturing", "retail", "other"]:
-        input_data[f"Employment_Sector_{sec}"] = (employment_sector == sec)
+    # Encode Employment Sector (other acts as baseline)
+    for sec in ["consumer_discretionary", "consumer_staples", "energy", "financials", "health_care", "industrials", "information_technology", "materials", "real_estate", "utilities"]:
+        input_data[f"Employment_Sector_{sec}"] = 1 if employment_sector == sec else 0
         
-    input_data["Lender_B"] = (lender == "B")
-    input_data["Lender_C"] = (lender == "C")
+    # Encode Lender (Lender A is the baseline)
+    input_data["Lender_B"] = 1 if lender == "B" else 0
+    input_data["Lender_C"] = 1 if lender == "C" else 0
     
-    # Convert inputs to a DataFrame with 1 row
+    # Convert inputs to DataFrame
     input_df = pd.DataFrame([input_data])
     
-    # Ensure column order matches your scikit-learn training columns exactly
-    if hasattr(model, 'feature_names_in_'):
-        input_df = input_df[model.feature_names_in_]
-        
+    # Reorder columns to match model's expected feature order exactly
+    expected_columns = [
+        'Requested_Loan_Amount',
+        'FICO_score',
+        'Monthly_Gross_Income',
+        'Monthly_Housing_Payment',
+        'Ever_Bankrupt_or_Foreclose',
+        'Reason_credit_card_refinancing',
+        'Reason_debt_conslidation',
+        'Reason_home_improvement',
+        'Reason_major_purchase',
+        'Reason_other',
+        'Employment_Status_part_time',
+        'Employment_Status_unemployed',
+        'Employment_Sector_consumer_discretionary',
+        'Employment_Sector_consumer_staples',
+        'Employment_Sector_energy',
+        'Employment_Sector_financials',
+        'Employment_Sector_health_care',
+        'Employment_Sector_industrials',
+        'Employment_Sector_information_technology',
+        'Employment_Sector_materials',
+        'Employment_Sector_real_estate',
+        'Employment_Sector_utilities',
+        'Lender_B',
+        'Lender_C'
+    ]
+    
+    input_df = input_df[expected_columns]
+    
     # Generate Prediction
     prediction = model.predict(input_df)[0]
     probability = model.predict_proba(input_df)[0][1]
     
     st.markdown("--- ")
     if prediction == 1:
-        st.success(f"🎉 Approved! (Likelihood: {probability:.1%})")
+        st.success(f"🎉 Approved! (Approval Probability: {probability:.1%})")
     else:
-        st.error(f"❌ Denied. (Likelihood of approval: {probability:.1%})")
+        st.error(f"❌ Denied. (Approval Probability: {probability:.1%})")
